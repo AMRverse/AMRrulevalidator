@@ -1,6 +1,7 @@
 """Resource management for CARD and AMRFinderPlus data files."""
 
 import csv
+import os
 import io
 import tarfile
 import tempfile
@@ -10,6 +11,11 @@ from typing import Dict, List, Optional, Tuple
 
 import obonet
 
+
+def get_data_dir() -> Path:
+    """Where downloaded resources live. Defaults to the package folder; override with AMRRULEVALIDATOR_DATA_DIR."""
+    env = os.environ.get("AMRRULEVALIDATOR_DATA_DIR")
+    return Path(env).expanduser() if env else Path(__file__).resolve().parent.parent
 
 def extract_all_aro_terms(obo_file):
     # Load the OBO file
@@ -38,7 +44,7 @@ class ResourceManager:
     
     def __init__(self):
         """Initialize resource manager with default resource directory."""
-        self.dir = Path(__file__).parent.parent / "resources"
+        self.dir = get_data_dir() / "resources"
         # Create the resources directory if it doesn't exist
         self.dir.mkdir(parents=True, exist_ok=True)
         self._aro_terms_cache: Optional[list] = None
@@ -93,19 +99,22 @@ class ResourceManager:
                 self._card_res_mechanisms_cache = []
         return self._card_res_mechanisms_cache
 
-    def aro_term_to_mechanism(self) -> Dict[str, str]:
-        """Get mapping of ARO term to resistance mechanism from cached index file, loading if necessary."""
-        indexes_file = self.dir / "aro_index.tsv"
-        self._aro_term_to_mechanism = {}
-        if indexes_file.exists():
+    def aro_term_to_mechanism(self) -> Dict[str, List[str]]:
+        """Get mapping of ARO accession to resistance mechanism(s) from the cached CARD index file."""
+        if self._aro_term_to_mechanism is None:
+            indexes_file = self.dir / "aro_index.tsv"
+            if not indexes_file.exists():
+                print(f"❌ {indexes_file} not found. Run 'amrrule update-resources' to download it.")
+                return {}
+            mapping = {}
             with open(indexes_file, 'r', newline='') as file:
                 reader = csv.DictReader(file, delimiter='\t')
                 for row in reader:
-                    if row['ARO Accession'] == 'Resistance Mechanism':
-                        self._aro_term_to_mechanism[row['ARO Accession']] = row['ARO Name']
-        else:
-            # Return empty dict if file doesn't exist yet
-            self._aro_term_to_mechanism = {}
+                    mechanisms = [m.strip() for m in row['Resistance Mechanism'].split(';') if m.strip()]
+                    mapping[row['ARO Accession']] = mechanisms
+            if not mapping:
+                print(f"❌ No ARO accession to resistance mechanism mappings were read from {indexes_file}.")
+            self._aro_term_to_mechanism = mapping
         return self._aro_term_to_mechanism
     
     def refseq_nodes(self) -> list:
