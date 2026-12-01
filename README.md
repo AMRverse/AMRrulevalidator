@@ -157,7 +157,7 @@ The validator performs a series of checks, with each focusing on specific column
 
 16. **clinical category and phenotype combination**: Validates, for each drug or drug class (wihtin an organism), that the rules are compatible with each other. Some rule combinations for a given drug or drug class are invalid, [see the AMRrules docs](https://docs.amrrules.org/en/latest/interpretation.html#determining-final-interpretation-for-a-drug-drug-class) for more details.
 
-17. **breakpoint**: Checks to see if the breakpoint value is consistent with the clinical category. If not, flag for checking. A value must be supplied, if no breakpoint is required then `not applicable` is a valid entry.
+17. **breakpoint**: Checks that (i) breakpoint starts with either MIC or disk zone; (ii) that the breakpoint value is consistent with the clinical category; (iii) that the correct units are used, and that spacing is correct. A value must be supplied, if no breakpoint is required then `not applicable` is a valid entry. If the only issue is that the spacing is incorrect (ie missing space between value and unit), the validator will simply add the space, and not flag the cell for a check by human review.
 
 18. **breakpoint standard**: Checks to see if the given breakpoint standard source includes information about version, or month/year when standard was set. Flags as a value to check if it doesn't match.
 
