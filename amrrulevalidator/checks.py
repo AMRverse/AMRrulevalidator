@@ -560,42 +560,56 @@ def check_res_mechanism(res_mechanism_list, aro_list, res_terms, aro_to_res_dict
         print("❌ Resistance mechanism column is empty. Please provide values in this column to validate.")
         return False, rows
 
-    # check that resistance mechanism is one of the allowable values
-    invalid_dict, rows = check_values_in_list(
-        value_list=res_mechanism_list,
-        allowed_values=res_terms,
-        col_name='resistance mechanism',
-        rows=rows
-    )
+    invalid_dict = {}      # cell isn't made up of allowed resistance mechanisms
+    invalid_aro_dict = {}  # cell is valid, but doesn't match the ARO accession
 
-    # check that the ARO term is associated with the correct resistance mechanism, if both are present.
-    # Rows that already failed the allowed-values check are skipped, so they keep their original reason.
-    invalid_aro_dict = {}
-    for index, (res_mechanism, aro) in enumerate(zip(res_mechanism_list, aro_list)):
-        res_mechanism = res_mechanism.strip()
+    for index, (cell, aro) in enumerate(zip(res_mechanism_list, aro_list)):
+        cell = cell.strip()
         aro = aro.strip()
-        if index in invalid_dict:
+
+        if cell in ['NA', '-', '']:
+            rows[index]['resistance mechanism'] = 'ENTRY MISSING'
+            invalid_dict[index] = "Resistance mechanism is empty, 'NA', or '-'."
             continue
-        if res_mechanism in ['NA', '-', ''] or aro in ['NA', '-', '']:
+
+        # a cell can hold one mechanism, or several separated by semicolons
+        mechanisms = [m.strip() for m in cell.split(';')]
+
+        # 1. every listed mechanism must be an allowed term
+        if '' in mechanisms:
+            invalid_dict[index] = f"Resistance mechanism '{cell}' has an empty entry (check for a stray or doubled semicolon)."
+            rows[index]['resistance mechanism'] = 'CHECK VALUE: ' + cell
             continue
-        if aro in aro_to_res_dict:
-            expected_res_mechanism = aro_to_res_dict[aro]
-            if res_mechanism != expected_res_mechanism:
-                rows[index]['resistance mechanism'] = 'CHECK VALUE: ' + res_mechanism
-                invalid_aro_dict[index] = f"Resistance mechanism '{res_mechanism}' does not match expected mechanism '{expected_res_mechanism}' for ARO accession {aro}."
+        not_allowed = [m for m in mechanisms if m not in res_terms]
+        if not_allowed:
+            invalid_dict[index] = f"Resistance mechanism(s) not recognised: {', '.join(repr(m) for m in not_allowed)}."
+            rows[index]['resistance mechanism'] = 'CHECK VALUE: ' + cell
+            continue
+
+        # 2. every listed mechanism must be one of those associated with the ARO accession
+        if aro in ['NA', '-', ''] or aro not in aro_to_res_dict:
+            continue
+        expected = aro_to_res_dict[aro]
+        not_expected = [m for m in mechanisms if m not in expected]
+        if not_expected:
+            invalid_aro_dict[index] = (
+                f"Resistance mechanism(s) {', '.join(repr(m) for m in not_expected)} "
+                f"not associated with ARO accession {aro}. Expected: {', '.join(expected)}."
+            )
+            rows[index]['resistance mechanism'] = 'CHECK VALUE: ' + cell
 
     values_ok = report_check_results(
         check_name="resistance mechanism",
         invalid_dict=invalid_dict,
         success_message="All resistance mechanism values are valid",
-        failure_message="Resistance mechanism values must be one of the following: " + ", ".join(res_terms) + "."
+        failure_message="Resistance mechanism values must be one of the following (multiple values separated by semicolons): " + ", ".join(res_terms) + "."
     )
 
     aro_ok = report_check_results(
         check_name="resistance mechanism and ARO accession",
         invalid_dict=invalid_aro_dict,
         success_message="All resistance mechanisms are consistent with their ARO accessions",
-        failure_message="Resistance mechanism must match the mechanism associated with the ARO accession."
+        failure_message="Each resistance mechanism must be one of the mechanisms associated with the ARO accession."
     )
 
     return values_ok and aro_ok, rows
