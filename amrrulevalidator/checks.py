@@ -633,7 +633,6 @@ def check_clinical(clinical_cat_list, rows):
     return check_result, rows, invalid_dict
 
 
-
 def check_phenotype_clinical(phenotype_list, clinical_cat_list, drug_list, drug_class_list, organism_list, invalid_rows, rows):
     # Check that the combination of phenotypes and clincial categories, for a particular drug or drug class, are valid.
     # Valid combinations are listed in constants.py under PAIRWISE_TABLE. Values that return 'IMPOSSIBLE' are invalid.
@@ -687,39 +686,83 @@ def check_phenotype_clinical(phenotype_list, clinical_cat_list, drug_list, drug_
 
 def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
 
+    # MIC/disk zone, operator, number, unit; whitespace between parts is optional so we can fix spacing
+    BREAKPOINT_RE = re.compile(r'^(MIC|disk\s*zone)\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?)\s*(mg/L|mm)$')
+    BREAKPOINT_UNITS = {'MIC': 'mg/L', 'disk zone': 'mm'}
+    BREAKPOINT_FORMAT_HELP = (
+        "Expected format: 'MIC <op> <number> mg/L' (<op> is one of <, <=, >, >=) "
+        "or 'disk zone <op> <number> mm' (<op> is one of <, >), "
+        "with single spaces between each part "
+        "(e.g. 'MIC < 1 mg/L' or 'disk zone > 20 mm'). "
+        "'not available' or 'not applicable' are also allowed."
+    )
+
     breakpoint_missing, rows = check_if_col_empty(breakpoint_list, 'breakpoint', rows)
 
     if breakpoint_missing:
         print("❌ Breakpoint column is empty. Please provide values in this column to validate.")
         return False, rows
-    
-    # otherwise, we can check the column itself, and then in combo with clinical category if that column has at least some values
+
     # breakpoint can be not applicable, or not available, but it can't be empty, NA, or '-'
     invalid_dict_breakpoint = {}
+    spacing_fixed = 0
+    category_available = not all(value.strip() == 'ENTRY MISSING' for value in clinical_cat_list)
+
     for index, breakpoint in enumerate(breakpoint_list):
         breakpoint = breakpoint.strip()
         if breakpoint in ['NA', '', '-']:
             rows[index]['breakpoint'] = 'ENTRY MISSING'
             invalid_dict_breakpoint[index] = "Breakpoint is empty, 'NA', or '-'. Breakpoint should contain information about the MIC or disk breakpoint, 'not available' if no breakpoint is available, or 'not applicable' if the rule is for a drug class."
             continue
-        # if the breakpoint is not empty, we can check that it starts with one of the expected prefixes
-        if not any(breakpoint.startswith(prefix) for prefix in ['MIC <', 'MIC <=', 'disk >', 'MIC >', 'MIC >=', 'disk <', 'not applicable', 'not available']):
-            invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' does not start with an expected prefix (MIC <, MIC <=, disk >, MIC >, MIC >=, disk <, not available, not applicable)."
-            rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
-            continue
-        # now check if breakpoint matches what we'd expected for the clinical category, only if clinical category isn't completely empty
-        if not all(value.strip() == 'ENTRY MISSING' for value in clinical_cat_list):
+
+        kind = op = None
+        if breakpoint not in ['not applicable', 'not available']:
+            match = BREAKPOINT_RE.match(breakpoint)
+            if not match:
+                invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' is not in the expected format. {BREAKPOINT_FORMAT_HELP}"
+                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+                continue
+
+            kind, op, number, unit = match.groups()
+            kind = 'disk zone' if kind.startswith('disk') else 'MIC'
+
+            if unit != BREAKPOINT_UNITS[kind]:
+                invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' has unit '{unit}', but '{kind}' breakpoints must use '{BREAKPOINT_UNITS[kind]}'."
+                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+                continue
+
+            if kind == 'disk zone' and op in ('<=', '>='):
+                invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' uses '{op}', but 'disk zone' breakpoints must use '>' or '<' only."
+                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+                continue
+
+            # format is valid apart from possibly spacing, so normalise it
+            fixed = f"{kind} {op} {number} {unit}"
+            if fixed != breakpoint:
+                print(f"🔧 Row {index + 1}: fixed spacing in breakpoint '{breakpoint}' -> '{fixed}'")
+                spacing_fixed += 1
+                breakpoint = fixed
+                rows[index]['breakpoint'] = fixed
+
+        # now check breakpoint against the clinical category, only if the category column isn't completely empty
+        if category_available:
             category = clinical_cat_list[index].strip()
             reason = None
-            if category == 'S' and not any(breakpoint.startswith(prefix) for prefix in ['MIC <', 'MIC <=', 'disk >', 'not available', 'not applicable']):
-                reason = "If clinical category is 'S', breakpoint should contain a value of 'MIC <', 'MIC <=', or 'disk >'. 'not available' is an allowed value if no breakpoint is available due to expected resistances. 'not applicable' is an allowed value if the rule is for a drug class."
-            if category == 'R' and not any(breakpoint.startswith(prefix) for prefix in ['MIC >', 'MIC >=', 'disk <', 'not applicable', 'not available']):
-                reason = "If clinical category is 'R', breakpoint should contain a value of 'MIC >', 'MIC >=', or 'disk <'. 'not available' is an allowed value if no breakpoint is available due to expected resistances. 'not applicable' is an allowed value if the rule is for a drug class."
             if category == 'ENTRY MISSING' or category.startswith('CHECK VALUE'):
                 reason = "Clinical category is missing or invalid, so breakpoint cannot be validated. Please provide clinical category to validate this row properly."
+            elif kind is not None:  # skip 'not available'/'not applicable', which are valid for any category
+                # S: MIC must be < or <=, disk zone must be > or >=; R is the reverse
+                low_op = op in ('<', '<=')
+                if category == 'S' and (low_op != (kind == 'MIC')):
+                    reason = f"Breakpoint '{breakpoint}' is not consistent with clinical category 'S'. For 'S', expected 'MIC < / <=' or 'disk zone > / >='."
+                elif category == 'R' and (low_op == (kind == 'MIC')):
+                    reason = f"Breakpoint '{breakpoint}' is not consistent with clinical category 'R'. For 'R', expected 'MIC > / >=' or 'disk zone < / <='."
             if reason:
                 invalid_dict_breakpoint[index] = reason
                 rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+
+    if spacing_fixed:
+        print(f"🔧 Automatically fixed spacing in {spacing_fixed} breakpoint value(s).")
 
     check_result = report_check_results(
         check_name="clinical category and breakpoint",
