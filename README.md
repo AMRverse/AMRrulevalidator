@@ -149,7 +149,7 @@ The validator performs a series of checks, with each focusing on specific column
 
 12. **drug and drug class**: Confirms values exist in the CARD drug and drug class lists. A value in one of these columns must be supplied, cannot be empty.
 
-13. **resistance mechanism**: Confirms that the value is one of the CARD `Resistance Mechanisms` in the ARO ontology. *Does not* check whether this is the correct mechanism for a given ARO term. 
+13. **resistance mechanism**: Confirms that the value is one of the CARD `Resistance Mechanisms` in the ARO ontology. For rows where an ARO accession is given, checks whether this resistance mechanism matches the ARO accession.
 
 14. **phenotype**: Validates against allowed values (`wildtype` or `nonwildtype`). Value must be supplied, cannot be empty.
 

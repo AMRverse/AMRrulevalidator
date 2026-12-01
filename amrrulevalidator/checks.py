@@ -552,14 +552,14 @@ def check_drug_drugclass(drug_list, drug_class_list, rows, rm=None):
     return check_result, rows, {**invalid_rows_combo, **invalid_dict_drug, **invalid_dict_drug_class}
 
 
-def check_res_mechanism(res_mechanism_list, res_terms, rows):
+def check_res_mechanism(res_mechanism_list, aro_list, res_terms, aro_to_res_dict, rows):
 
     res_mechanism_missing, rows = check_if_col_empty(res_mechanism_list, 'resistance mechanism', rows=rows)
 
     if res_mechanism_missing:
         print("❌ Resistance mechanism column is empty. Please provide values in this column to validate.")
         return False, rows
-    
+
     # check that resistance mechanism is one of the allowable values
     invalid_dict, rows = check_values_in_list(
         value_list=res_mechanism_list,
@@ -568,14 +568,37 @@ def check_res_mechanism(res_mechanism_list, res_terms, rows):
         rows=rows
     )
 
-    check_result = report_check_results(
+    # check that the ARO term is associated with the correct resistance mechanism, if both are present.
+    # Rows that already failed the allowed-values check are skipped, so they keep their original reason.
+    invalid_aro_dict = {}
+    for index, (res_mechanism, aro) in enumerate(zip(res_mechanism_list, aro_list)):
+        res_mechanism = res_mechanism.strip()
+        aro = aro.strip()
+        if index in invalid_dict:
+            continue
+        if res_mechanism in ['NA', '-', ''] or aro in ['NA', '-', '']:
+            continue
+        if aro in aro_to_res_dict:
+            expected_res_mechanism = aro_to_res_dict[aro]
+            if res_mechanism != expected_res_mechanism:
+                rows[index]['resistance mechanism'] = 'CHECK VALUE: ' + res_mechanism
+                invalid_aro_dict[index] = f"Resistance mechanism '{res_mechanism}' does not match expected mechanism '{expected_res_mechanism}' for ARO accession {aro}."
+
+    values_ok = report_check_results(
         check_name="resistance mechanism",
         invalid_dict=invalid_dict,
         success_message="All resistance mechanism values are valid",
         failure_message="Resistance mechanism values must be one of the following: " + ", ".join(res_terms) + "."
     )
 
-    return check_result, rows
+    aro_ok = report_check_results(
+        check_name="resistance mechanism and ARO accession",
+        invalid_dict=invalid_aro_dict,
+        success_message="All resistance mechanisms are consistent with their ARO accessions",
+        failure_message="Resistance mechanism must match the mechanism associated with the ARO accession."
+    )
+
+    return values_ok and aro_ok, rows
 
 
 def check_phenotype(phenotype_list, rows):

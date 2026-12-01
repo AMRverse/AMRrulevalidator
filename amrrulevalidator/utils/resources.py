@@ -50,6 +50,7 @@ class ResourceManager:
         self._refseq_nucl_cache: Optional[list] = None
         self._hmm_accessions_cache: Optional[list] = None
         self._card_res_mechanisms_cache: Optional[list] = None
+        self._aro_term_to_mechanism: Optional[Dict[str, str]] = None
     
     def aro_terms(self) -> list:
         """Get ARO terms from cached OBO file, loading if necessary."""
@@ -75,6 +76,7 @@ class ResourceManager:
             return aro_term_family
         
         return aro_term_family
+    
     def card_res_mechanisms(self) -> list:
         """Get resistance mechanisms from cached CARD categories file, loading if necessary."""
         if self._card_res_mechanisms_cache is None:
@@ -90,6 +92,21 @@ class ResourceManager:
                 # Return empty list if file doesn't exist yet
                 self._card_res_mechanisms_cache = []
         return self._card_res_mechanisms_cache
+
+    def aro_term_to_mechanism(self) -> Dict[str, str]:
+        """Get mapping of ARO term to resistance mechanism from cached index file, loading if necessary."""
+        indexes_file = self.dir / "aro_index.tsv"
+        self._aro_term_to_mechanism = {}
+        if indexes_file.exists():
+            with open(indexes_file, 'r', newline='') as file:
+                reader = csv.DictReader(file, delimiter='\t')
+                for row in reader:
+                    if row['ARO Accession'] == 'Resistance Mechanism':
+                        self._aro_term_to_mechanism[row['ARO Accession']] = row['ARO Name']
+        else:
+            # Return empty dict if file doesn't exist yet
+            self._aro_term_to_mechanism = {}
+        return self._aro_term_to_mechanism
     
     def refseq_nodes(self) -> list:
 
@@ -324,7 +341,7 @@ class ResourceManager:
 
         # Files to extract from each archive
         card_ontology_files = ["aro.obo", "ncbi_taxonomy.tsv"]
-        card_data_files = ["aro_categories.tsv"]
+        card_data_files = ["aro_categories.tsv", "aro_index.tsv"]
 
         # Ensure the resource directory exists
         if not self.dir.exists():

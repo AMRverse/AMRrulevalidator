@@ -138,11 +138,12 @@ def run_validate(input_p: Path, output_p: Path, rm: ResourceManager) -> bool:
             rows,
             rm)
 
-    # Check resistance mechanism
+    # Check resistance mechanism - also check if it's valid for the linked ARO accession
     print("\nChecking resistance mechanism column...")
     summary_checks["resistance mechanism"], rows = check_res_mechanism(
-        get_column("resistance mechanism", rows), 
-        rm.card_res_mechanisms(), 
+        get_column("resistance mechanism", rows),
+        get_column("ARO accession", rows), 
+        rm.card_res_mechanisms(), rm.aro_term_to_mechanism(),
         rows
     )
 
