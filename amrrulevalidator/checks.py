@@ -377,7 +377,7 @@ def check_variation(variation_list, rows):
     variation_allowed_types = [
             "Gene presence detected", "Protein variant detected", 
             "Nucleotide variant detected", "Promoter variant detected", 
-            "Inactivating mutation detected", "Gene copy number variant detected", 
+            "Disrupting variant detected", "Gene copy number variant detected", 
             "Nucleotide variant detected in multi-copy gene", 
             "Low frequency variant detected", "Combination"
         ]
