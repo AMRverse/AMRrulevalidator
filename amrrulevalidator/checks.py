@@ -194,7 +194,7 @@ def check_txid_organism(txid_list, organism_list, rows, ncbi_organism_dict):
         if txid in ncbi_organism_dict:
             expected_organism = ncbi_organism_dict[txid]
             # we need to split the 's__' prefix from the organism name before checking
-            current_organism = organism_list[index].strip().replace('s__', '', 1)
+            current_organism = re.sub(r'^[sg]__', '', organism_list[index].strip(), count=1)
             if current_organism != expected_organism:
                 invalid_dict[index] = f"Organism name {current_organism} does not match expected name {expected_organism} for taxid {txid}"
                 rows[index]['organism'] = f'CHECK VALUE: {organism_list[index]}'
