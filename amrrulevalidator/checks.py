@@ -728,7 +728,7 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
     OP = r'(<=|>=|<|>)'
     NUM = r'(\d+(?:\.\d+)?)'
     BREAKPOINT_RE = re.compile(
-        rf'^(MIC|disk\s*zone)\s*{OP}\s*{NUM}(?:\s*and\s*{OP}\s*{NUM})?\s*(mg/L|mm)$'
+        rf'^(\()?\s*(MIC|disk\s*zone)(?:\s*(range)\s*,)?\s*{OP}\s*{NUM}(?:\s*and\s*{OP}\s*{NUM})?\s*(mg/L|mm)\s*(\))?$'
     )
     BREAKPOINT_UNITS = {'MIC': 'mg/L', 'disk zone': 'mm'}
     BREAKPOINT_FORMAT_HELP = (
@@ -736,7 +736,7 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
         "or 'disk zone <op> <number> mm' (<op> is one of <, >), "
         "with single spaces between each part "
         "(e.g. 'MIC < 1 mg/L' or 'disk zone > 20 mm'). "
-        "For clinical category 'I' only, a range is used instead, e.g. 'MIC > 0.001 and <= 1 mg/L'. "
+        "For clinical category 'I' only, a range is used instead, e.g. 'MIC range, > 0.001 and <= 1 mg/L'. "
         "'not available' or 'not applicable' are also allowed."
     )
 
@@ -767,9 +767,15 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
                 rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
                 continue
 
-            kind, op, number, op2, number2, unit = match.groups()
+            bracket_open, kind, range_kw, op, number, op2, number2, unit, bracket_close = match.groups()
             kind = 'disk zone' if kind.startswith('disk') else 'MIC'
             is_range = op2 is not None
+            bracketed = bracket_open is not None
+
+            if (bracket_open is None) != (bracket_close is None):
+                invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' has an unmatched bracket."
+                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+                continue
 
             if unit != BREAKPOINT_UNITS[kind]:
                 invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' has unit '{unit}', but '{kind}' breakpoints must use '{BREAKPOINT_UNITS[kind]}'."
@@ -783,10 +789,19 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
                 rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
                 continue
 
+            if is_range != (range_kw is not None):
+                if is_range:
+                    reason_kw = f"Breakpoint '{breakpoint}' has two bounds, so it should start with '{kind} range,' e.g. '{kind} range, > X and < Y {BREAKPOINT_UNITS[kind]}'."
+                else:
+                    reason_kw = f"Breakpoint '{breakpoint}' uses 'range,' but has only one bound. 'range,' is only used with two bounds."
+                invalid_dict_breakpoint[index] = reason_kw
+                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
+                continue
+
             if is_range:
                 range_reason = None
                 if op not in ('>', '>=') or op2 not in ('<', '<='):
-                    range_reason = f"Breakpoint '{breakpoint}' is not a valid range. The lower bound must come first ('>' or '>='), followed by the upper bound ('<' or '<='), e.g. 'MIC > 0.001 and <= 1 mg/L'."
+                    range_reason = f"Breakpoint '{breakpoint}' is not a valid range. The lower bound must come first ('>' or '>='), followed by the upper bound ('<' or '<='), e.g. 'MIC range, > 0.001 and <= 1 mg/L'."
                 elif float(number) >= float(number2):
                     range_reason = f"Breakpoint '{breakpoint}' is not a valid range: the lower bound ({number}) must be less than the upper bound ({number2})."
                 if range_reason:
@@ -795,15 +810,13 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
                     continue
 
             # format is valid apart from possibly spacing, so normalise it
-            fixed = f"{kind} {op} {number}"
+            fixed = f"{kind} range," if is_range else kind
+            fixed += f" {op} {number}"
             if is_range:
                 fixed += f" and {op2} {number2}"
             fixed += f" {unit}"
-            if fixed != breakpoint:
-                print(f"🔧 Row {index + 1}: fixed spacing in breakpoint '{breakpoint}' -> '{fixed}'")
-                spacing_fixed += 1
-                breakpoint = fixed
-                rows[index]['breakpoint'] = fixed
+            if bracketed:
+                fixed = f"({fixed})"
 
         # now check breakpoint against the clinical category, only if the category column isn't completely empty
         if category_available:
@@ -815,7 +828,7 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
                 low_op = op in ('<', '<=')
                 if category == 'I':
                     if not is_range:
-                        reason = f"Breakpoint '{breakpoint}' is not consistent with clinical category 'I'. For 'I', a range is expected, e.g. 'MIC > 0.001 and <= 1 mg/L' or 'disk zone > 15 and < 20 mm'."
+                        reason = f"Breakpoint '{breakpoint}' is not consistent with clinical category 'I'. For 'I', a range is expected, e.g. 'MIC range, > 0.001 and <= 1 mg/L'."
                 elif is_range:
                     reason = f"Breakpoint '{breakpoint}' is a range, but ranges are only valid for clinical category 'I'."
                 # S: MIC must be < or <=, disk zone must be > or >=; R is the reverse
