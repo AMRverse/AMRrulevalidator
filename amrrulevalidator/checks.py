@@ -161,10 +161,10 @@ def check_organism(organism_list, rows, ncbi_organism_dict):
             rows[index]['organism'] = 'ENTRY MISSING'
             organism_list[index] = 'ENTRY MISSING'
             continue
-        # now check that the organism name starts with 's__'
-        if not organism.startswith('s__'):
+        # now check that the organism name starts with 's__' or 'g__'
+        if not organism.startswith('s__') and not organism.startswith('g__'):
             rows[index]['organism'] = 'CHECK VALUE: ' + organism
-            invalid_dict = {index: f"Organism name {organism} does not start with 's__'"}
+            invalid_dict = {index: f"Organism name {organism} does not start with 's__' (for species) or 'g__' (for genus)"}
             continue
         # if all those pass, now check if it's in the NCBI organism dictionary
         organism_name = organism.replace('s__', '', 1)  # Remove 's__' prefix for comparison
@@ -177,7 +177,7 @@ def check_organism(organism_list, rows, ncbi_organism_dict):
         check_name="organism",
         invalid_dict=invalid_dict,
         success_message="All organisms are valid",
-        failure_message="Organisms must be present, not 'NA' or '-'. Organisms should be in the NCBI taxonomy list, as per file resources/ncbi_taxonomy.tsv. Organisms should start with the prefix 's__'.",
+        failure_message="Organisms must be present, not 'NA' or '-'. Organisms should be in the NCBI taxonomy list, as per file resources/ncbi_taxonomy.tsv. Organisms should start with the prefix 's__' (for species) or 'g__' (for genus).",
         unique_values = set(organism_list)
     )
 
