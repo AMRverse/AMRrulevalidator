@@ -733,7 +733,7 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
     BREAKPOINT_UNITS = {'MIC': 'mg/L', 'disk zone': 'mm'}
     BREAKPOINT_FORMAT_HELP = (
         "Expected format: 'MIC <op> <number> mg/L' (<op> is one of <, <=, >, >=) "
-        "or 'disk zone <op> <number> mm' (<op> is one of <, >), "
+        "or 'disk zone <op> <number> mm' (<op> is one of <, <=, >, >=), "
         "with single spaces between each part "
         "(e.g. 'MIC < 1 mg/L' or 'disk zone > 20 mm'). "
         "For clinical category 'I' only, a range is used instead, e.g. 'MIC range, > 0.001 and <= 1 mg/L'. "
@@ -779,13 +779,6 @@ def check_breakpoint(breakpoint_list, clinical_cat_list, rows):
 
             if unit != BREAKPOINT_UNITS[kind]:
                 invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' has unit '{unit}', but '{kind}' breakpoints must use '{BREAKPOINT_UNITS[kind]}'."
-                rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
-                continue
-
-            ops_used = [op] + ([op2] if is_range else [])
-            bad_ops = [o for o in ops_used if o in ('<=', '>=')]
-            if kind == 'disk zone' and bad_ops:
-                invalid_dict_breakpoint[index] = f"Breakpoint '{breakpoint}' uses '{', '.join(bad_ops)}', but 'disk zone' breakpoints must use '>' or '<' only."
                 rows[index]['breakpoint'] = 'CHECK VALUE: ' + breakpoint
                 continue
 
